@@ -110,3 +110,4 @@ export const restoreRpc = defineRpc({
   input: z.object({}),
   output: z.object({ opened: z.number() }),
 });
+

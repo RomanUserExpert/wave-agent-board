@@ -48,7 +48,8 @@ export default function contribute(client: PluginClientContext) {
         buttons.set(
           id,
           client.addHeaderButton({
-            id: `board-${id}`,
+            // button ids must match /^[a-z][a-z0-9-]*$/, so wks_… becomes wks-…
+            id: `board-${id.toLowerCase().replace(/[^a-z0-9-]/g, "-")}`,
             workspaceId: id,
             button: {
               title: "Agents overview",

@@ -61,7 +61,7 @@ function clip(s: unknown, n = 300) {
 // The last exchange, read from the transcript: your last prompt and the agent's reply to it.
 // The Stop hook can fire before the final reply reaches the transcript, so this is read here, cached by mtime.
 type Exchange = { input: string; output: string };
-const exchangeCache = new Map<string, { mtime: number; value: Exchange }>();
+const exchangeCache = new Map<string, { size: number; value: Exchange }>();
 
 /** A typed prompt, or "" for tool results, slash-command plumbing and other non-prompts. */
 function promptText(obj: any): string {
@@ -78,49 +78,100 @@ function promptText(obj: any): string {
   return text;
 }
 
+function assistantText(obj: any): string {
+  if (obj.type !== "assistant" || !Array.isArray(obj.message?.content)) return "";
+  return obj.message.content
+    .filter((c: any) => c.type === "text")
+    .map((c: any) => c.text)
+    .join(" ")
+    .trim();
+}
+
+function parseLine(line: string): any {
+  // cheap filter first: most lines are tool calls and results
+  const isUser = line.includes('"type":"user"') && !line.includes('"tool_result"');
+  const isAssistant = line.includes('"type":"assistant"') && line.includes('"text"');
+  if (!isUser && !isAssistant) return null;
+  try {
+    const obj = JSON.parse(line);
+    return obj.isSidechain ? null : obj;
+  } catch {
+    return null; // a partial line
+  }
+}
+
+function readRange(file: string, start: number, end: number): string {
+  const len = end - start;
+  if (len <= 0) return "";
+  const fd = fs.openSync(file, "r");
+  try {
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, start);
+    return buf.toString("utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** First read of a transcript: from the end back, in growing tails, until the last prompt turns up. */
+function scanBack(file: string, size: number): Exchange {
+  let input = "";
+  let output = "";
+  for (const want of [1, 8, 64].map((mb) => mb * 1024 * 1024)) {
+    const len = Math.min(size, want);
+    output = "";
+    for (const line of readRange(file, size - len, size).split("\n").reverse()) {
+      const obj = parseLine(line);
+      if (!obj) continue;
+      const text = assistantText(obj);
+      if (!output && text) output = clip(text, 600);
+      const prompt = promptText(obj);
+      if (prompt) {
+        input = clip(prompt, 400);
+        break;
+      }
+    }
+    if (input || len === size) break;
+  }
+  return { input, output };
+}
+
+/**
+ * Your last prompt and the agent's reply to it. The first call per transcript reads back from the end
+ * once; after that only the bytes appended since are read, in order.
+ */
 function lastExchange(transcriptPath?: string): Exchange {
   const none = { input: "", output: "" };
   if (!transcriptPath) return none;
   try {
-    const st = fs.statSync(transcriptPath);
+    const size = fs.statSync(transcriptPath).size;
     const hit = exchangeCache.get(transcriptPath);
-    if (hit && hit.mtime === st.mtimeMs) return hit.value;
-    let output = "";
-    let input = "";
-    // A long turn (big tool results) can push the prompt many MB back: read ever larger tails
-    for (const want of [1, 8, 64].map((mb) => mb * 1024 * 1024)) {
-      const len = Math.min(st.size, want);
-      const fd = fs.openSync(transcriptPath, "r");
-      const buf = Buffer.alloc(len);
-      fs.readSync(fd, buf, 0, len, st.size - len);
-      fs.closeSync(fd);
-      output = "";
-      // newest first: the first assistant text met is the reply, the first prompt met is what it answers
-      for (const line of buf.toString("utf8").split("\n").reverse()) {
-        const isUser = line.includes('"type":"user"') && !line.includes('"tool_result"');
-        const isAssistant = !output && line.includes('"type":"assistant"') && line.includes('"text"');
-        if (!isUser && !isAssistant) continue;
-        let obj: any;
-        try {
-          obj = JSON.parse(line);
-        } catch {
-          continue; // a partial line at the start of the tail
-        }
-        if (obj.isSidechain) continue;
-        if (!output && obj.type === "assistant" && Array.isArray(obj.message?.content)) {
-          const t = obj.message.content.filter((c: any) => c.type === "text").map((c: any) => c.text).join(" ");
-          if (t.trim()) output = clip(t, 600);
-        }
-        const prompt = promptText(obj);
-        if (prompt) {
-          input = clip(prompt, 400);
-          break;
-        }
+    if (hit && hit.size === size) return hit.value;
+    if (!hit || size < hit.size) {
+      // first read, or the file was rewritten: only whole lines count, so start at the end
+      const value = scanBack(transcriptPath, size);
+      exchangeCache.set(transcriptPath, { size, value });
+      return value;
+    }
+    const chunk = readRange(transcriptPath, hit.size, size);
+    // keep a trailing partial line for the next read
+    const lastNewline = chunk.lastIndexOf("\n");
+    if (lastNewline < 0) return hit.value;
+    let { input, output } = hit.value;
+    for (const line of chunk.slice(0, lastNewline).split("\n")) {
+      const obj = parseLine(line);
+      if (!obj) continue;
+      const prompt = promptText(obj);
+      if (prompt) {
+        input = clip(prompt, 400);
+        output = "";
+        continue;
       }
-      if (input || len === st.size) break;
+      const text = assistantText(obj);
+      if (text) output = clip(text, 600);
     }
     const value = { input, output };
-    exchangeCache.set(transcriptPath, { mtime: st.mtimeMs, value });
+    exchangeCache.set(transcriptPath, { size: hit.size + Buffer.byteLength(chunk.slice(0, lastNewline + 1)), value });
     return value;
   } catch {
     return none;
@@ -714,3 +765,4 @@ async function playChime() {
     console.error("chime failed", e?.message);
   }
 }
+

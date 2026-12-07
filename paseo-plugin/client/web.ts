@@ -56,3 +56,19 @@ export function pickImages(onImage: (dataUrl: string) => void) {
 }
 
 export const canAttachImages = isWeb;
+
+/**
+ * Whether a view (its DOM node on the web) is on screen: attached, laid out (a hidden screen is
+ * display:none, so it has no boxes) and in a window that isn't minimized or in a background tab.
+ * Off the web there is no way to tell, so it counts as on screen.
+ */
+export function isOnScreen(target: unknown): boolean {
+  if (!isWeb) return true;
+  const node = target as any;
+  const doc = (globalThis as any).document;
+  if (!node || typeof node.getClientRects !== "function") return false;
+  if (doc && doc.visibilityState === "hidden") return false;
+  if (!node.isConnected || node.getClientRects().length === 0) return false;
+  const box = node.getBoundingClientRect();
+  return box.width > 0 && box.height > 0;
+}
