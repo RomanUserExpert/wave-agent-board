@@ -86,6 +86,18 @@ agents (photos included) and end sessions. Nothing is exposed to the internet or
 On the phone, tapping a card opens its menu; "Go to terminal" isn't there, since it would switch tabs on the PC.
 To turn it off: `npm run mobile -- --off`.
 
+## Paseo
+
+The same board runs in [Paseo](https://paseo.sh) as a plugin, in [`paseo-plugin/`](paseo-plugin). Inside a Paseo terminal the hook keys the session by `PASEO_TERMINAL_ID` (`status/paseo-<id>.json`) instead of the Wave block, and the plugin reads those files, the transcripts and the terminals' screens through Paseo's API. With the hooks installed (`npm run setup`, see Install above):
+
+```bash
+cd paseo-plugin
+npm install
+paseo plugin install "$(pwd)"
+```
+
+It adds an Agents overview page (sidebar row, workspace badges, a header button per workspace). See [`paseo-plugin/OVERVIEW.md`](paseo-plugin/OVERVIEW.md) for what it shows and does.
+
 ## How it works
 
 ```

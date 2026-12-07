@@ -1,0 +1,18 @@
+# Agents overview
+
+A page with every Claude Code session running in your Paseo terminals, grouped by project, most urgent first: working, needs you, done (finished and not looked at yet), idle. Plain terminals are listed below the agents.
+
+Each agent card shows your last message (INPUT) and the agent's reply (OUTPUT); while it works, what it is doing right now. From the card you can message the agent, copy its session ID and transcript path, run `/clear`, end the session after a wrap-up turn, or exit at once. A plain terminal's card starts Claude Code, Codex or Cursor in a chosen permission mode. The arrow in a card's corner jumps to its terminal.
+
+The sidebar row counts what needs a look, each workspace row gets a badge with its most urgent state, and each workspace header gets a button that opens the page. A "done" mark clears when the terminal is the focused tab of the workspace on screen.
+
+## Setup
+
+Status, task and the last exchange come from the Claude Code hooks of [wave-agent-board](https://github.com/RomanUserExpert/wave-agent-board) (`paseo` branch): install its hooks, and the plugin reads `~/.wave-agent-board/status/paseo-<terminal>.json` and the session transcript. Without the hooks, the plugin still reads each terminal's screen and shows the state, but not the task or the exchange.
+
+The finish chime (Sound on/off and volume in the page header) plays on Windows only.
+
+## Limits
+
+- Detects Claude Code only; Codex or Cursor running in a terminal shows as a plain terminal.
+- Images can't be pasted into the message box yet.

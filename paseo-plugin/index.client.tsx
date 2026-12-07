@@ -1,0 +1,70 @@
+import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { BoardScreen } from "./client/board";
+import { TerminalsItem, WorkspaceTerminalsBadge } from "./client/panel";
+import { WorkspaceHeaderIcon } from "./client/presence";
+
+export default function contribute(client: PluginClientContext) {
+  const removeScreen = client.addScreen({ id: "board", title: "Agents overview", Component: BoardScreen });
+  const removeItem = client.addSidebarHeaderItem({
+    id: "terminals",
+    title: "Agents overview",
+    Component: TerminalsItem,
+  });
+  const removeBadge = client.addWorkspaceRowBadgeItem({
+    id: "terminal-status",
+    title: "Terminal status",
+    icon: "SquareTerminal",
+    Component: WorkspaceTerminalsBadge,
+  });
+  const removeCommand = client.addCommandCenterItem({
+    id: "open-board",
+    title: "Open Agents overview",
+    icon: "SquareTerminal",
+    context: "global",
+    onSelect({ openScreen }) {
+      openScreen({ screenId: "board" });
+    },
+  });
+
+  // A header button on every workspace: shows its state, opens the board, and tells the board which
+  // terminal is on screen. Workspaces come and go, so the list is refreshed now and then.
+  const buttons = new Map<string, { remove(): void }>();
+  let stopped = false;
+  const syncButtons = async () => {
+    try {
+      const { entries } = await client.paseo.workspaces.list();
+      if (stopped) return;
+      const ids = new Set(entries.map((w) => w.id));
+      for (const id of ids) {
+        if (buttons.has(id)) continue;
+        buttons.set(
+          id,
+          client.addHeaderButton({
+            id: `board-${id}`,
+            workspaceId: id,
+            button: {
+              title: "Agents overview",
+              icon: WorkspaceHeaderIcon,
+              behavior: { kind: "action", onPress: () => client.openScreen({ screenId: "board" }) },
+            },
+          }),
+        );
+      }
+      for (const [id, b] of buttons) if (!ids.has(id)) (b.remove(), buttons.delete(id));
+    } catch {
+      // not connected yet; the next round tries again
+    }
+  };
+  void syncButtons();
+  const timer = setInterval(syncButtons, 10_000);
+
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    for (const b of buttons.values()) b.remove();
+    removeScreen();
+    removeItem();
+    removeBadge();
+    removeCommand();
+  };
+}
