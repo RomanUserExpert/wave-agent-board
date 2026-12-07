@@ -346,10 +346,23 @@ let pending: Promise<Snapshot> | null = null;
 // session) in ~/.wave-agent-board/paseo-terminals.json and, when the app starts again, opens the
 // missing ones and resumes their Claude Code sessions.
 const SAVED_FILE = path.join(HOME_DIR, "paseo-terminals.json");
-type SavedTerminal = { workspaceId: string; name: string; cwd: string; sessionId?: string };
+type SavedTerminal = {
+  workspaceId: string;
+  name: string;
+  cwd: string;
+  /** Claude Code was running here. */
+  claude?: boolean;
+  /** Its conversation, when it has one to resume (a session with no messages has no transcript). */
+  sessionId?: string;
+};
 const serverStartedAt = Date.now();
 let restoreDone = false;
 let lastSaved = "";
+
+function hasTranscript(terminalId: string) {
+  const st = statusOf(terminalId);
+  return !!st?.sessionId && !!st.transcriptPath && fs.existsSync(st.transcriptPath);
+}
 
 function rememberTerminals(list: SavedTerminal[]) {
   // Right after a start the terminals are gone; wait for the restore (or two minutes without one)
@@ -361,7 +374,29 @@ function rememberTerminals(list: SavedTerminal[]) {
   lastSaved = json;
 }
 
-const RESUME = (sessionId: string) => `claude --dangerously-skip-permissions --resume ${sessionId}`;
+const psQuote = (s: string) => `'${s.replace(/'/g, "''")}'`;
+
+/**
+ * A terminal whose tab carries its name. Paseo shows the title the console sets; cmd.exe appends the
+ * running command to it, PowerShell keeps it. Claude Code is told not to replace it with the topic.
+ */
+export function namedShell(name: string, startup?: string) {
+  const script = [
+    `$Host.UI.RawUI.WindowTitle = ${psQuote(name)}`,
+    "$env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE = '1'",
+    startup,
+  ]
+    .filter(Boolean)
+    .join("; ");
+  return { command: "powershell.exe", args: ["-NoLogo", "-NoExit", "-Command", script] };
+}
+
+const claudeCommand = (t: SavedTerminal) =>
+  t.sessionId
+    ? `claude --dangerously-skip-permissions --resume ${t.sessionId}`
+    : t.claude
+      ? "claude --dangerously-skip-permissions"
+      : undefined;
 
 export async function restoreTerminals(): Promise<number> {
   if (restoreDone) return 0;
@@ -381,14 +416,13 @@ export async function restoreTerminals(): Promise<number> {
           open.set(t.name, left - 1);
           continue;
         }
-        const handle = await p.terminals.create({ workspaceId: ws.id, name: t.name, cwd: t.cwd || undefined });
+        await p.terminals.create({
+          workspaceId: ws.id,
+          name: t.name,
+          cwd: t.cwd || undefined,
+          ...namedShell(t.name, claudeCommand(t)),
+        });
         opened++;
-        if (t.sessionId) {
-          await sleep(1200); // let the shell show its prompt
-          handle.write(RESUME(t.sessionId));
-          await sleep(80);
-          handle.write("\r");
-        }
       }
     }
   } finally {
@@ -413,7 +447,8 @@ async function build(): Promise<Snapshot> {
         name: entries[i].name,
         cwd: entries[i].cwd,
         // only a running Claude Code session is resumed
-        sessionId: sess.agent && sess.sessionId ? sess.sessionId : undefined,
+        claude: sess.agent || undefined,
+        sessionId: sess.agent && hasTranscript(entries[i].id) ? sess.sessionId : undefined,
       }));
       return { id: ws.id, name: ws.projectCustomName || ws.projectDisplayName, sessions, keep };
     }),
