@@ -2,7 +2,7 @@
   "id": "agents-overview",
   "media": [],
   "requirements": {
-    "paseo": ">=0.20.0"
+    "paseo": ">=0.19.3"
   },
   "name": "Agents overview",
   "description": "Board of terminals and Claude Code sessions: working, needs you, done. Message, clear, end or start agents from one page."
