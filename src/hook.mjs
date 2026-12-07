@@ -55,8 +55,10 @@ async function readStdin() {
 
 async function main() {
   const event = process.argv[2] || '';
-  const blockId = process.env.WAVETERM_BLOCKID;
-  if (!blockId) return; // not inside Wave, nothing to track
+  // Wave keys sessions by its block; Paseo terminals by their own ID (read by the Paseo board plugin)
+  const paseoTerminalId = !process.env.WAVETERM_BLOCKID && process.env.PASEO_TERMINAL_ID;
+  const blockId = process.env.WAVETERM_BLOCKID || (paseoTerminalId ? `paseo-${paseoTerminalId}` : '');
+  if (!blockId) return; // not inside Wave or Paseo, nothing to track
   ensureDirs();
   const input = await readStdin().catch(() => ({}));
   const file = path.join(STATUS_DIR, `${blockId}.json`);
@@ -74,6 +76,7 @@ async function main() {
     transcriptPath: input.transcript_path || prev.transcriptPath,
     cwd: input.cwd || prev.cwd,
     agent: 'claude',
+    ...(paseoTerminalId ? { paseoTerminalId, paseoWorkspaceId: process.env.PASEO_WORKSPACE_ID || prev.paseoWorkspaceId } : {}),
     updatedAt: now,
     lastEvent: event,
   });
@@ -82,7 +85,7 @@ async function main() {
     case 'SessionStart':
       st.state = 'idle';
       st.activity = '';
-      ensureServer();
+      if (!paseoTerminalId) ensureServer();
       break;
     case 'UserPromptSubmit':
       st.state = 'working';
@@ -92,7 +95,7 @@ async function main() {
       st.workingSince = now;
       st.lastMessage = '';
       st.doneAt = null;
-      ensureServer();
+      if (!paseoTerminalId) ensureServer();
       break;
     case 'PreToolUse':
       if (input.tool_name === 'AskUserQuestion') {
