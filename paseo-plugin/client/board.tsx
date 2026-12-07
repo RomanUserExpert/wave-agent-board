@@ -2,8 +2,8 @@ import { usePaseo, useRpc, useTerminals, type PluginScreenProps } from "@getpase
 import type { PluginTheme } from "@getpaseo/plugin";
 import { copyText, Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Platform, Pressable, Text, View, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Image, Platform, Pressable, Text, View, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
 import {
   clearRpc,
   configRpc,
@@ -16,6 +16,7 @@ import {
   type BoardSession,
 } from "../shared/board";
 import { Spinner } from "./spinner";
+import { attachImageInput, canAttachImages, pickImages } from "./web";
 import { cardState, STATE_LABEL, STATE_ORDER, stateColor, useBoard, useRefreshBoard } from "./data";
 
 // ---------- small pieces ----------
@@ -178,6 +179,10 @@ function Card({ theme, s, title, onFocus }: { theme: PluginTheme; s: BoardSessio
   const refresh = useRefreshBoard();
   const [composer, setComposer] = useState(false);
   const [text, setText] = useState("");
+  // pasted, dropped or picked images: "N" -> data URL, each shown in the text as [Image #N]
+  const [images, setImages] = useState<Record<string, string>>({});
+  const nextImage = useRef(1);
+  const inputRef = useRef<unknown>(null);
   const [note, setNote] = useState("");
   const [picker, setPicker] = useState<string | null>(null); // provider being picked
   const launchers = useQuery({ queryKey: ["terminals-launchers"], queryFn: () => fetchLaunchers({}), enabled: !s.agent });
@@ -191,12 +196,36 @@ function Card({ theme, s, title, onFocus }: { theme: PluginTheme; s: BoardSessio
   const run = (msg: string, job: Promise<unknown>) =>
     job.then(() => (flash(msg), refresh())).catch((e: unknown) => flash(e instanceof Error ? e.message : String(e)));
 
+  const addImage = (dataUrl: string) => {
+    if (dataUrl.length > 15 * 1024 * 1024) {
+      flash("Image too large (max ~10 MB)");
+      return;
+    }
+    const n = String(nextImage.current++);
+    setImages((prev) => ({ ...prev, [n]: dataUrl }));
+    setText((t) => `${t}${t && !/\s$/.test(t) ? " " : ""}[Image #${n}] `);
+  };
+  const removeImage = (n: string) => {
+    setImages(({ [n]: _gone, ...rest }) => rest);
+    setText((t) => t.replace(`[Image #${n}]`, "").replace(/ {2,}/g, " "));
+  };
+
+  useEffect(() => {
+    if (!composer) return;
+    return attachImageInput(inputRef.current, addImage);
+  }, [composer]);
+
   const submit = () => {
     if (!text.trim()) return;
     const value = text;
+    // only the images whose mark is still in the text
+    const used = Object.fromEntries(Object.entries(images).filter(([n]) => value.includes(`[Image #${n}]`)));
     setText("");
-    run("Sent ✓", send({ terminalId: s.terminalId, text: value }));
+    setImages({});
+    nextImage.current = 1;
+    run("Sent ✓", send({ terminalId: s.terminalId, text: value, images: used }));
   };
+
 
   const busy = s.state === "working" || s.state === "waiting";
   const now = busy ? s.spinner || s.activity : "";
@@ -442,12 +471,59 @@ function Card({ theme, s, title, onFocus }: { theme: PluginTheme; s: BoardSessio
       ) : null}
 
       {composer && s.agent ? (
-        <View style={{ flexDirection: "row", gap: 6, alignItems: "flex-end", marginTop: 4 }}>
+        <View style={{ gap: 6, marginTop: 4 }}>
+        {Object.keys(images).length ? (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+            {Object.entries(images).map(([n, uri]) => (
+              <View key={n} style={{ width: 64, height: 64, borderRadius: 6, overflow: "hidden", backgroundColor: theme.colors.surface0 }}>
+                <Image source={{ uri }} style={{ width: 64, height: 64 }} resizeMode="cover" />
+                <Text
+                  style={{
+                    position: "absolute",
+                    left: 3,
+                    bottom: 3,
+                    paddingHorizontal: 4,
+                    borderRadius: 3,
+                    fontSize: 10,
+                    color: theme.colors.foreground,
+                    backgroundColor: theme.colors.surface1,
+                  }}
+                >
+                  #{n}
+                </Text>
+                <Hover
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove image ${n}`}
+                  onPress={() => removeImage(n)}
+                  style={({ hovered }) => ({
+                    position: "absolute",
+                    top: 3,
+                    right: 3,
+                    width: 18,
+                    height: 18,
+                    borderRadius: 9,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: hovered ? theme.colors.statusDanger : theme.colors.surface1,
+                  })}
+                >
+                  {({ hovered }) => (
+                    <Icon name="X" size={12} color={hovered ? theme.colors.accentForeground : theme.colors.foreground} />
+                  )}
+                </Hover>
+              </View>
+            ))}
+          </View>
+        ) : null}
+        <View style={{ flexDirection: "row", gap: 6, alignItems: "flex-end" }}>
           <TextInput
+            ref={inputRef as never}
             value={text}
             onChangeText={setText}
             multiline
-            placeholder={s.state === "working" ? "Queue a message…" : "Message Claude…"}
+            placeholder={
+              (s.state === "working" ? "Queue a message…" : "Message Claude…") + (canAttachImages ? "  (paste or drop images)" : "")
+            }
             placeholderTextColor={theme.colors.foregroundMuted}
             onKeyPress={(e) => {
               // Enter sends, Shift+Enter is a new line (keyboards with Enter only: the button)
@@ -471,7 +547,27 @@ function Card({ theme, s, title, onFocus }: { theme: PluginTheme; s: BoardSessio
               fontSize: 13,
             }}
           />
+          {canAttachImages ? (
+            <Hover
+              accessibilityRole="button"
+              accessibilityLabel="Attach images"
+              onPress={() => pickImages(addImage)}
+              style={({ hovered, pressed }) => ({
+                width: 32,
+                height: 30,
+                borderRadius: 6,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: pressed ? theme.colors.border : hovered ? theme.colors.surface2 : "transparent",
+              })}
+            >
+              {({ hovered }) => (
+                <Icon name="ImagePlus" size={16} color={hovered ? theme.colors.accent : theme.colors.foregroundMuted} />
+              )}
+            </Hover>
+          ) : null}
           <Button theme={theme} tone="primary" label="Send" onPress={submit} disabled={!text.trim()} />
+        </View>
         </View>
       ) : null}
     </Hover>
