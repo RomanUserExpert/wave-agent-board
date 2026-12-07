@@ -6,6 +6,7 @@ import {
   launchers,
   markSeen,
   pruneImages,
+  restoreTerminals,
   sendInput,
   sessionReference,
   setConfig,
@@ -20,6 +21,7 @@ import {
   copyRefRpc,
   endRpc,
   launchersRpc,
+  restoreRpc,
   seenRpc,
   sendRpc,
   snapshotRpc,
@@ -78,6 +80,10 @@ export default function contribute(server: PluginServerContext) {
     return { ok: true };
   });
   server.handle(configRpc, async (patch) => setConfig(patch));
+  server.handle(restoreRpc, async (_input, { paseo }) => {
+    usePaseoApi(paseo);
+    return { opened: await restoreTerminals() };
+  });
 
   return () => {};
 }

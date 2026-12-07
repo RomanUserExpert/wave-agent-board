@@ -341,6 +341,63 @@ type Snapshot = { workspaces: { id: string; name: string; sessions: BoardSession
 let cache: { at: number; data: Snapshot } | null = null;
 let pending: Promise<Snapshot> | null = null;
 
+// ---------- terminals that outlive the app ----------
+// Paseo's terminals end with the app. The board keeps the list (workspace, name, directory, Claude
+// session) in ~/.wave-agent-board/paseo-terminals.json and, when the app starts again, opens the
+// missing ones and resumes their Claude Code sessions.
+const SAVED_FILE = path.join(HOME_DIR, "paseo-terminals.json");
+type SavedTerminal = { workspaceId: string; name: string; cwd: string; sessionId?: string };
+const serverStartedAt = Date.now();
+let restoreDone = false;
+let lastSaved = "";
+
+function rememberTerminals(list: SavedTerminal[]) {
+  // Right after a start the terminals are gone; wait for the restore (or two minutes without one)
+  // so the empty list doesn't overwrite the saved one
+  if (!restoreDone && Date.now() - serverStartedAt < 120_000) return;
+  const json = JSON.stringify(list);
+  if (json === lastSaved) return;
+  writeJson(SAVED_FILE, list);
+  lastSaved = json;
+}
+
+const RESUME = (sessionId: string) => `claude --dangerously-skip-permissions --resume ${sessionId}`;
+
+export async function restoreTerminals(): Promise<number> {
+  if (restoreDone) return 0;
+  const saved = readJson<SavedTerminal[]>(SAVED_FILE) || [];
+  let opened = 0;
+  try {
+    const p = api();
+    const { entries: workspaces } = await p.workspaces.list();
+    for (const ws of workspaces) {
+      const { entries } = await p.terminals.list({ workspaceId: ws.id });
+      // match by name, counting duplicates ("Terminal 1" twice is two terminals)
+      const open = new Map<string, number>();
+      for (const t of entries) open.set(t.name, (open.get(t.name) || 0) + 1);
+      for (const t of saved.filter((x) => x.workspaceId === ws.id)) {
+        const left = open.get(t.name) || 0;
+        if (left > 0) {
+          open.set(t.name, left - 1);
+          continue;
+        }
+        const handle = await p.terminals.create({ workspaceId: ws.id, name: t.name, cwd: t.cwd || undefined });
+        opened++;
+        if (t.sessionId) {
+          await sleep(1200); // let the shell show its prompt
+          handle.write(RESUME(t.sessionId));
+          await sleep(80);
+          handle.write("\r");
+        }
+      }
+    }
+  } finally {
+    restoreDone = true;
+    cache = null;
+  }
+  return opened;
+}
+
 async function build(): Promise<Snapshot> {
   const p = api();
   seen = readJson(SEEN_FILE) || {};
@@ -351,11 +408,19 @@ async function build(): Promise<Snapshot> {
       const sessions = await Promise.all(
         entries.map(async (t) => fill(t.id, ws.id, t.name, t.cwd, await screen(t.id))),
       );
-      return { id: ws.id, name: ws.projectCustomName || ws.projectDisplayName, sessions };
+      const keep = sessions.map((sess, i) => ({
+        workspaceId: ws.id,
+        name: entries[i].name,
+        cwd: entries[i].cwd,
+        // only a running Claude Code session is resumed
+        sessionId: sess.agent && sess.sessionId ? sess.sessionId : undefined,
+      }));
+      return { id: ws.id, name: ws.projectCustomName || ws.projectDisplayName, sessions, keep };
     }),
   );
+  rememberTerminals(groups.flatMap((g) => g.keep));
   const { sound, volume } = getConfig();
-  return { workspaces: groups.filter((g) => g.sessions.length), config: { sound, volume }, generatedAt: Date.now() };
+  return { workspaces: groups.filter((g) => g.sessions.length).map(({ keep: _k, ...g }) => g), config: { sound, volume }, generatedAt: Date.now() };
 }
 
 export async function snapshot(): Promise<Snapshot> {

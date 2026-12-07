@@ -103,3 +103,10 @@ export const configRpc = defineRpc({
   input: z.object({ sound: z.boolean().optional(), volume: z.number().optional() }),
   output: boardConfig,
 });
+
+/** Called once by the app when it starts: reopens the terminals the last run had open. */
+export const restoreRpc = defineRpc({
+  name: "board.restore",
+  input: z.object({}),
+  output: z.object({ opened: z.number() }),
+});

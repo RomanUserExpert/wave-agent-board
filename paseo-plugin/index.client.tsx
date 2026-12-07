@@ -1,10 +1,18 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { Platform } from "react-native";
 import { BoardScreen } from "./client/board";
 import { TerminalsItem, WorkspaceTerminalsBadge } from "./client/panel";
 import { WorkspaceHeaderIcon } from "./client/presence";
+import { restoreRpc } from "./shared/board";
 
 export default function contribute(client: PluginClientContext) {
   const removeScreen = client.addScreen({ id: "board", title: "Agents overview", Component: BoardScreen });
+  // Reopen the terminals (and Claude sessions) the last run had open; the server does it once per start
+  void client.rpc(restoreRpc, {}).catch(() => {});
+
+  // On desktop, the app opens on this page. Not on phones, where it would take over the screen.
+  const openOnLaunch =
+    Platform.OS === "web" ? setTimeout(() => client.openScreen({ screenId: "board" }), 800) : undefined;
   const removeItem = client.addSidebarHeaderItem({
     id: "terminals",
     title: "Agents overview",
@@ -59,6 +67,7 @@ export default function contribute(client: PluginClientContext) {
   const timer = setInterval(syncButtons, 10_000);
 
   return () => {
+    clearTimeout(openOnLaunch);
     stopped = true;
     clearInterval(timer);
     for (const b of buttons.values()) b.remove();
