@@ -81,6 +81,7 @@ async function main() {
     lastEvent: event,
   });
 
+  let chime = false;
   switch (event) {
     case 'SessionStart':
       st.state = 'idle';
@@ -134,7 +135,7 @@ async function main() {
       // it's done only once they're finished too (the server then sees working -> idle)
       if (event === 'Stop' && runningBackgroundAgents(blockId) > 0) break;
       st.doneAt = now; // 'finished, not looked at yet' until the board marks it seen
-      await playDoneSound().catch(() => {});
+      chime = true; // after the write below, so the board shows done as the sound plays
       break;
     }
     case 'SessionEnd':
@@ -146,6 +147,7 @@ async function main() {
       return;
   }
   writeJsonAtomic(file, st);
+  if (chime) await playDoneSound().catch(() => {});
 }
 
 main().catch(() => {}).finally(() => process.exit(0));

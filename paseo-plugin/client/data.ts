@@ -1,13 +1,19 @@
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc, useSubscription } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { snapshotRpc, type BoardSession } from "../shared/board";
+import { changesSub, snapshotRpc, type BoardSession } from "../shared/board";
 
 export const BOARD_KEY = ["terminals-board"] as const;
+const NO_INPUT = {};
 
-/** One shared poll of the board for the page, the sidebar row and the workspace badges. */
+/**
+ * One shared poll of the board for the page, the sidebar row and the workspace badges, refreshed at
+ * once when an agent's status changes.
+ */
 export function useBoard() {
   const fetchSnapshot = useRpc(snapshotRpc);
+  const queryClient = useQueryClient();
+  useSubscription(changesSub, NO_INPUT, () => void queryClient.invalidateQueries({ queryKey: BOARD_KEY }));
   return useQuery({
     queryKey: BOARD_KEY,
     queryFn: () => fetchSnapshot({}),

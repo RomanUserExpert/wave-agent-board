@@ -7,6 +7,9 @@ import {
   markSeen,
   pruneImages,
   restoreTerminals,
+  setLayout,
+  onStatusChange,
+  chimeForClient,
   sendInput,
   sessionReference,
   setConfig,
@@ -22,6 +25,9 @@ import {
   endRpc,
   launchersRpc,
   restoreRpc,
+  changesSub,
+  chimeRpc,
+  layoutRpc,
   seenRpc,
   sendRpc,
   snapshotRpc,
@@ -82,7 +88,17 @@ export default function contribute(server: PluginServerContext) {
   server.handle(configRpc, async (patch) => setConfig(patch));
   server.handle(restoreRpc, async (_input, { paseo }) => {
     usePaseoApi(paseo);
-    return { opened: await restoreTerminals() };
+    return restoreTerminals();
+  });
+  server.handle(changesSub, async (_input, { push, signal }) => {
+    const off = onStatusChange(() => void push({ at: Date.now() }).catch(() => {}));
+    await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+    off();
+  });
+  server.handle(chimeRpc, async () => chimeForClient());
+  server.handle(layoutRpc, async ({ panes }) => {
+    setLayout(panes);
+    return { ok: true };
   });
 
   return () => {};

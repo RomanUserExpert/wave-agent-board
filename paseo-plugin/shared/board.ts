@@ -1,4 +1,4 @@
-import { defineRpc } from "@getpaseo/plugin";
+import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 
 export const sessionState = z.enum(["working", "waiting", "idle", "shell"]);
@@ -108,6 +108,31 @@ export const configRpc = defineRpc({
 export const restoreRpc = defineRpc({
   name: "board.restore",
   input: z.object({}),
-  output: z.object({ opened: z.number() }),
+  output: z.object({
+    opened: z.number(),
+    /** Workspaces whose terminals were split across panes: terminal ids per pane, in reading order. */
+    layouts: z.array(z.object({ workspaceId: z.string(), panes: z.array(z.array(z.string())) })),
+  }),
 });
 
+
+/** The desktop app reports how a workspace's terminals are split across panes, so a restart keeps it. */
+export const layoutRpc = defineRpc({
+  name: "board.layout",
+  input: z.object({ workspaceId: z.string(), panes: z.array(z.array(z.string())) }),
+  output: ok,
+});
+
+/** Fires when an agent's status changes (a hook wrote it), so the board refreshes at once, not on the next poll. */
+export const changesSub = defineSubscription({
+  name: "board.changes",
+  input: z.object({}),
+  event: z.object({ at: z.number() }),
+});
+
+/** The finish chime at the set volume, as base64 WAV, for clients that play it themselves (phones). */
+export const chimeRpc = defineRpc({
+  name: "board.chime",
+  input: z.object({}),
+  output: z.object({ sound: z.boolean(), base64: z.string() }),
+});

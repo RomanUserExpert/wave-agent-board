@@ -405,7 +405,19 @@ type SavedTerminal = {
   claude?: boolean;
   /** Its conversation, when it has one to resume (a session with no messages has no transcript). */
   sessionId?: string;
+  /** Which split pane of the workspace held its tab, in reading order (0 or absent: the first). */
+  pane?: number;
 };
+
+/** Each terminal's pane, as the desktop app last reported it (or as restored). */
+const paneOf = new Map<string, number>();
+
+/** The desktop app reports a workspace's panes: terminal ids per pane, in reading order. */
+export function setLayout(panes: string[][]) {
+  panes.forEach((ids, i) => ids.forEach((id) => paneOf.set(id, i)));
+}
+
+export type RestoredLayout = { workspaceId: string; panes: string[][] };
 const serverStartedAt = Date.now();
 let restoreDone = false;
 let lastSaved = "";
@@ -449,38 +461,45 @@ const claudeCommand = (t: SavedTerminal) =>
       ? "claude --dangerously-skip-permissions"
       : undefined;
 
-export async function restoreTerminals(): Promise<number> {
-  if (restoreDone) return 0;
+export async function restoreTerminals(): Promise<{ opened: number; layouts: RestoredLayout[] }> {
+  if (restoreDone) return { opened: 0, layouts: [] };
   const saved = readJson<SavedTerminal[]>(SAVED_FILE) || [];
   let opened = 0;
+  const layouts: RestoredLayout[] = [];
   try {
     const p = api();
     const { entries: workspaces } = await p.workspaces.list();
     for (const ws of workspaces) {
       const { entries } = await p.terminals.list({ workspaceId: ws.id });
       // match by name, counting duplicates ("Terminal 1" twice is two terminals)
-      const open = new Map<string, number>();
-      for (const t of entries) open.set(t.name, (open.get(t.name) || 0) + 1);
+      const open = new Map<string, string[]>();
+      for (const t of entries) open.set(t.name, [...(open.get(t.name) || []), t.id]);
+      const panes: string[][] = [];
       for (const t of saved.filter((x) => x.workspaceId === ws.id)) {
-        const left = open.get(t.name) || 0;
-        if (left > 0) {
-          open.set(t.name, left - 1);
-          continue;
+        let id = open.get(t.name)?.shift();
+        if (!id) {
+          const created = await p.terminals.create({
+            workspaceId: ws.id,
+            name: t.name,
+            cwd: t.cwd || undefined,
+            ...namedShell(t.name, claudeCommand(t)),
+          });
+          id = created.id;
+          opened++;
         }
-        await p.terminals.create({
-          workspaceId: ws.id,
-          name: t.name,
-          cwd: t.cwd || undefined,
-          ...namedShell(t.name, claudeCommand(t)),
-        });
-        opened++;
+        const pane = t.pane || 0;
+        paneOf.set(id, pane);
+        (panes[pane] ||= []).push(id);
       }
+      // the app puts new tabs in one pane; it rebuilds the splits from this
+      const kept = panes.filter((ids) => ids?.length);
+      if (kept.length > 1) layouts.push({ workspaceId: ws.id, panes: kept });
     }
   } finally {
     restoreDone = true;
     cache = null;
   }
-  return opened;
+  return { opened, layouts };
 }
 
 async function build(): Promise<Snapshot> {
@@ -500,6 +519,7 @@ async function build(): Promise<Snapshot> {
         // only a running Claude Code session is resumed
         claude: sess.agent || undefined,
         sessionId: sess.agent && hasTranscript(entries[i].id) ? sess.sessionId : undefined,
+        pane: paneOf.get(entries[i].id) || undefined,
       }));
       return { id: ws.id, name: ws.projectCustomName || ws.projectDisplayName, sessions, keep };
     }),
@@ -766,3 +786,47 @@ async function playChime() {
   }
 }
 
+
+// ---------- live changes ----------
+// The hooks write a status file per session; watching the folder lets the board update the moment
+// an agent finishes (as its chime plays) instead of on the next poll.
+const statusListeners = new Set<() => void>();
+let statusWatcher: fs.FSWatcher | null = null;
+let statusTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function onStatusChange(listener: () => void): () => void {
+  statusListeners.add(listener);
+  if (!statusWatcher) {
+    try {
+      fs.mkdirSync(STATUS_DIR, { recursive: true });
+      statusWatcher = fs.watch(STATUS_DIR, () => {
+        // a write is a burst of events; one refresh for it
+        clearTimeout(statusTimer);
+        // and once more a moment later: the screen can still show the spinner right as the hook fires
+        const emit = () => {
+          cache = null;
+          for (const l of statusListeners) l();
+        };
+        statusTimer = setTimeout(() => {
+          emit();
+          statusTimer = setTimeout(emit, 700);
+        }, 80);
+      });
+    } catch {
+      // no watching here: the poll still runs
+    }
+  }
+  return () => {
+    statusListeners.delete(listener);
+    if (statusListeners.size === 0) {
+      statusWatcher?.close();
+      statusWatcher = null;
+    }
+  };
+}
+
+/** The chime for a phone to play: the PC's speakers are no use when you are away from it. */
+export function chimeForClient() {
+  const { sound } = getConfig();
+  return { sound: !!sound, base64: sound ? fs.readFileSync(chimeFile()).toString("base64") : "" };
+}

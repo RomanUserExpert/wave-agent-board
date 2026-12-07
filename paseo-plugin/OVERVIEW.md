@@ -10,7 +10,9 @@ The sidebar row counts what needs a look, each workspace row gets a badge with i
 
 Status, task and the last exchange come from the Claude Code hooks of [wave-agent-board](https://github.com/RomanUserExpert/wave-agent-board) (`paseo` branch): install its hooks, and the plugin reads `~/.wave-agent-board/status/paseo-<terminal>.json` and the session transcript. Without the hooks, the plugin still reads each terminal's screen and shows the state, but not the task or the exchange.
 
-The finish chime (Sound on/off and volume in the page header) plays on Windows only.
+The finish chime (Sound on/off and volume in the page header) plays on the Windows PC, and on a phone while the Paseo app is open there. The board refreshes the moment a hook writes a status, so the done mark appears with the chime.
+
+Terminals that outlive the app also keep their split panes: on desktop the plugin records which pane each terminal tab sits in and rebuilds the splits after a restart (left to right; Paseo does not expose split direction or sizes).
 
 ## Limits
 
