@@ -15,7 +15,7 @@ import {
   startRpc,
   type BoardSession,
 } from "../shared/board";
-import { Spinner } from "./spinner";
+import { StatusDot } from "./dot";
 import { attachImageInput, canAttachImages, pickImages } from "./web";
 import { cardState, STATE_LABEL, STATE_ORDER, stateColor, useBoard, useRefreshBoard } from "./data";
 
@@ -23,7 +23,7 @@ import { cardState, STATE_LABEL, STATE_ORDER, stateColor, useBoard, useRefreshBo
 type HoverState = { pressed: boolean; hovered: boolean };
 
 /** Soft hover changes on web and desktop (react-native-web passes CSS transitions through); none on phones. */
-const TRANSITION = (Platform.OS === "web"
+export const TRANSITION = (Platform.OS === "web"
   ? {
       transitionProperty: "background-color, border-color, color, opacity, text-decoration-color",
       transitionDuration: "100ms",
@@ -32,7 +32,7 @@ const TRANSITION = (Platform.OS === "web"
   : {}) as ViewStyle;
 
 /** Pressable that also knows when the mouse is over it (desktop and web; phones never hover). */
-function Hover({
+export function Hover({
   style,
   children,
   ...rest
@@ -51,10 +51,6 @@ function Hover({
       {({ pressed }) => (typeof children === "function" ? children({ pressed, hovered }) : children)}
     </Pressable>
   );
-}
-
-function Dot({ color, size = 9 }: { color: string; size?: number }) {
-  return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color }} />;
 }
 
 function Button({
@@ -283,10 +279,8 @@ function Card({ theme, s, title, onFocus }: { theme: PluginTheme; s: BoardSessio
             <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, fontFamily: "monospace", fontWeight: "700" }}>
               {">_"}
             </Text>
-          ) : state === "working" ? (
-            <Spinner size={12} color={color} />
           ) : (
-            <Dot color={color} />
+            <StatusDot size={9} color={color} blink={state === "working"} />
           )}
           <Text
             style={{
@@ -343,7 +337,6 @@ function Card({ theme, s, title, onFocus }: { theme: PluginTheme; s: BoardSessio
           extra={
             now ? (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                {s.state === "working" ? <Spinner size={11} color={color} /> : null}
                 <Text style={{ color, fontSize: 12, flexShrink: 1 }} numberOfLines={1}>
                   {now}
                 </Text>

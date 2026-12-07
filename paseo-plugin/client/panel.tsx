@@ -1,7 +1,7 @@
 import type { PluginSidebarItemProps, PluginWorkspaceRowBadgeItemProps } from "@getpaseo/plugin/client";
 import { SidebarRow, WorkspaceRowBadge } from "@getpaseo/plugin/client/ui";
 import { Text, View } from "react-native";
-import { Spinner } from "./spinner";
+import { BlinkingDotIcon, DotIcon, StatusDot } from "./dot";
 import { cardState, STATE_LABEL, stateColor, useBoard, type CardState } from "./data";
 
 const COUNTED: readonly CardState[] = ["waiting", "done", "working"];
@@ -23,11 +23,7 @@ export function TerminalsItem({ theme, currentScreen, openScreen }: PluginSideba
             if (n === 0) return null;
             return (
               <View key={state} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                {state === "working" ? (
-                  <Spinner size={11} color={stateColor(theme, state)} />
-                ) : (
-                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: stateColor(theme, state) }} />
-                )}
+                <StatusDot size={8} color={stateColor(theme, state)} blink={state === "working"} />
                 <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{n}</Text>
               </View>
             );
@@ -38,10 +34,10 @@ export function TerminalsItem({ theme, currentScreen, openScreen }: PluginSideba
   );
 }
 
-const BADGE: Record<"waiting" | "done" | "working", { icon: string | typeof Spinner; tone: "warning" | "info" | "success" }> = {
-  waiting: { icon: "CircleAlert", tone: "warning" },
-  done: { icon: "CircleCheck", tone: "info" },
-  working: { icon: Spinner, tone: "success" },
+const BADGE: Record<"waiting" | "done" | "working", { icon: typeof DotIcon; tone: "warning" | "info" | "success" }> = {
+  waiting: { icon: DotIcon, tone: "warning" },
+  done: { icon: DotIcon, tone: "info" },
+  working: { icon: BlinkingDotIcon, tone: "success" },
 };
 
 /** Under each workspace in the sidebar: its most urgent agent state, with a count. */

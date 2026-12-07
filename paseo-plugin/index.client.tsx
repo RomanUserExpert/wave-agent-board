@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 import { BoardScreen } from "./client/board";
 import { TerminalsItem, WorkspaceTerminalsBadge } from "./client/panel";
 import { WorkspaceHeaderIcon } from "./client/presence";
+import { makeHeaderMenu } from "./client/header-menu";
 import { restoreRpc } from "./shared/board";
 
 export default function contribute(client: PluginClientContext) {
@@ -36,6 +37,7 @@ export default function contribute(client: PluginClientContext) {
 
   // A header button on every workspace: shows its state, opens the board, and tells the board which
   // terminal is on screen. Workspaces come and go, so the list is refreshed now and then.
+  const HeaderMenu = makeHeaderMenu(() => client.openScreen({ screenId: "board" }));
   const buttons = new Map<string, { remove(): void }>();
   let stopped = false;
   const syncButtons = async () => {
@@ -54,7 +56,7 @@ export default function contribute(client: PluginClientContext) {
             button: {
               title: "Agents overview",
               icon: WorkspaceHeaderIcon,
-              behavior: { kind: "action", onPress: () => client.openScreen({ screenId: "board" }) },
+              behavior: { kind: "popover", Content: HeaderMenu },
             },
           }),
         );

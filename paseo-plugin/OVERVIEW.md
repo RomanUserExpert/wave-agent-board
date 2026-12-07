@@ -4,7 +4,7 @@ A page with every Claude Code session running in your Paseo terminals, grouped b
 
 Each agent card shows your last message (INPUT) and the agent's reply (OUTPUT); while it works, what it is doing right now. From the card you can message the agent, copy its session ID and transcript path, run `/clear`, end the session after a wrap-up turn, or exit at once. A plain terminal's card starts Claude Code, Codex or Cursor in a chosen permission mode. The arrow in a card's corner jumps to its terminal.
 
-The sidebar row counts what needs a look, each workspace row gets a badge with its most urgent state, and each workspace header gets a button that opens the page. A "done" mark clears when the terminal is the focused tab of the workspace on screen.
+The sidebar row counts what needs a look, each workspace row gets a badge with its most urgent state, and each workspace header gets a button: an outlined square whose dot shows the most urgent state across all agents (grey idle, blinking green working, blue finished and unseen, amber needs you). It opens a dropdown of every running agent; click a row to jump to it, or open the full overview. A "done" mark clears when the terminal is the focused tab of the workspace on screen, and only while the window is visible.
 
 ## Setup
 

@@ -36,6 +36,9 @@ export const STATE_LABEL: Record<CardState, string> = {
 /** Most urgent first. */
 export const STATE_ORDER: readonly CardState[] = ["waiting", "done", "working", "idle", "shell"];
 
+/** The theme has no blue (its accent can be green, like working), so done gets the info-badge blue. */
+const DONE_BLUE = "#3b82f6";
+
 export function stateColor(theme: PluginTheme, state: CardState): string {
   switch (state) {
     case "working":
@@ -43,7 +46,7 @@ export function stateColor(theme: PluginTheme, state: CardState): string {
     case "waiting":
       return theme.colors.statusWarning;
     case "done":
-      return theme.colors.accent;
+      return DONE_BLUE;
     case "idle":
       return theme.colors.foregroundMuted;
     default:

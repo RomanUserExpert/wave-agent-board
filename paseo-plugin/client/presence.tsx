@@ -1,9 +1,9 @@
 import { useRpc, useWorkspaceLayout, type PluginButtonIconProps } from "@getpaseo/plugin/client";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
+import { StatusDot } from "./dot";
 import { seenRpc } from "../shared/board";
 import { cardState, stateColor, useBoard, useRefreshBoard } from "./data";
-import { Spinner } from "./spinner";
 import { isOnScreen } from "./web";
 
 /** Whether the view behind `ref` is on screen now, checked every second (always true off the web). */
@@ -44,24 +44,43 @@ export function WorkspaceHeaderIcon({ workspaceId, size, color, theme }: PluginB
     if (lookedAt) void seen({ terminalId: lookedAt.terminalId }).then(refresh);
   }, [lookedAt?.terminalId, focusedParams]);
 
-  const states = sessions.map(cardState);
+  // one indicator for every agent in every project: needs you (yellow), finished and unseen (blue),
+  // working (blinking green), otherwise grey
+  const states = (board.data?.workspaces ?? []).flatMap((w) => w.sessions.filter((x) => x.agent).map(cardState));
   const top = (["waiting", "done", "working"] as const).find((st) => states.includes(st));
+  // a rounded square outline, like Lucide's Square, with the status dot in its middle. Whole pixels,
+  // with the dot's leftover space even on both sides, or the dot lands half a pixel off center.
+  const border = 2;
+  let box = size;
+  let dot = Math.max(6, Math.round(size * 0.42));
+  if ((size - box) % 2) box -= 1;
+  if ((box - 2 * border - dot) % 2) dot += 1;
+  const inset = (box - 2 * border - dot) / 2;
   return (
     <View ref={ref} style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
-      {top === "working" ? (
-        <Spinner size={size} color={stateColor(theme, "working")} />
-      ) : (
+      <View style={{ width: box, height: box }}>
+        {/* the outline, in the grey of the app's own header icons */}
         <View
           style={{
-            width: size * 0.5,
-            height: size * 0.5,
-            borderRadius: size * 0.25,
-            backgroundColor: top ? stateColor(theme, top) : "transparent",
-            borderWidth: top ? 0 : 1.5,
-            borderColor: color,
+            position: "absolute",
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+            borderRadius: Math.round(size * 0.2),
+            borderWidth: border,
+            borderColor: "#D0D0D4",
           }}
         />
-      )}
+        <View style={{ position: "absolute", left: border + inset, top: border + inset }}>
+          <StatusDot
+            size={dot}
+            color={top ? stateColor(theme, top) : theme.colors.foregroundMuted}
+            blink={top === "working"}
+          />
+        </View>
+      </View>
     </View>
   );
 }
+
