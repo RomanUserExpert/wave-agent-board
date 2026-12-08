@@ -31,7 +31,19 @@ export const boardSession = z.object({
 });
 export type BoardSession = z.infer<typeof boardSession>;
 
-export const boardConfig = z.object({ sound: z.boolean(), volume: z.number() });
+/** The page's own order: projects, and each project's terminals by name ("name#2" for a second of a name). */
+export const boardOrder = z.object({
+  workspaces: z.array(z.string()),
+  terminals: z.record(z.string(), z.array(z.string())),
+});
+export type BoardOrder = z.infer<typeof boardOrder>;
+export const boardConfig = z.object({
+  sound: z.boolean(),
+  volume: z.number(),
+  order: boardOrder.optional(),
+  /** Plain terminals shown on the page (Show/Hide plain terminals). */
+  showShells: z.boolean().optional(),
+});
 export type BoardConfig = z.infer<typeof boardConfig>;
 
 export const snapshotRpc = defineRpc({
@@ -100,7 +112,7 @@ export const startRpc = defineRpc({
 
 export const configRpc = defineRpc({
   name: "board.config",
-  input: z.object({ sound: z.boolean().optional(), volume: z.number().optional() }),
+  input: z.object({ sound: z.boolean().optional(), volume: z.number().optional(), showShells: z.boolean().optional() }),
   output: boardConfig,
 });
 
@@ -135,4 +147,15 @@ export const chimeRpc = defineRpc({
   name: "board.chime",
   input: z.object({}),
   output: z.object({ sound: z.boolean(), base64: z.string() }),
+});
+
+/** Saves an order set by dragging: the projects, or one project's terminals. */
+export const orderRpc = defineRpc({
+  name: "board.order",
+  input: z.object({
+    workspaces: z.array(z.string()).optional(),
+    workspaceId: z.string().optional(),
+    terminals: z.array(z.string()).optional(),
+  }),
+  output: ok,
 });

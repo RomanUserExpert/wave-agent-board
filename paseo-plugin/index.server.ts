@@ -10,6 +10,7 @@ import {
   setLayout,
   onStatusChange,
   chimeForClient,
+  setOrder,
   sendInput,
   sessionReference,
   setConfig,
@@ -27,6 +28,7 @@ import {
   restoreRpc,
   changesSub,
   chimeRpc,
+  orderRpc,
   layoutRpc,
   seenRpc,
   sendRpc,
@@ -95,6 +97,7 @@ export default function contribute(server: PluginServerContext) {
     await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
     off();
   });
+  server.handle(orderRpc, async (input) => setOrder(input));
   server.handle(chimeRpc, async () => chimeForClient());
   server.handle(layoutRpc, async ({ panes }) => {
     setLayout(panes);

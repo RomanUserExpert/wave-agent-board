@@ -72,3 +72,111 @@ export function isOnScreen(target: unknown): boolean {
   const box = node.getBoundingClientRect();
   return box.width > 0 && box.height > 0;
 }
+
+/** Drag-to-reorder works on desktop and web (HTML drag and drop); phones have none. */
+export const canReorder = isWeb;
+
+let dragging: { group: string; id: string } | null = null;
+
+/**
+ * Makes `handle` drag `target` (a DOM node behind a View) within `group`, and `target` a drop spot
+ * for others of the group. A line in `color` marks where the drop lands: above or below the target,
+ * by which half the pointer is over. Returns the cleanup.
+ */
+export function attachReorder(
+  handle: unknown,
+  target: unknown,
+  group: string,
+  id: string,
+  color: string,
+  onMove: (fromId: string, toId: string, after: boolean) => void,
+): () => void {
+  const h = handle as any;
+  const t = target as any;
+  if (!isWeb || !h?.addEventListener || !t?.addEventListener) return () => {};
+  const mark = (after: boolean | null) => {
+    t.style.boxShadow = after === null ? "" : `0 ${after ? 3 : -3}px 0 0 ${color}`;
+  };
+  const isAfter = (e: any) => {
+    const r = t.getBoundingClientRect();
+    return e.clientY > r.top + r.height / 2;
+  };
+  const accepts = () => !!dragging && dragging.group === group && dragging.id !== id;
+
+  const onDragStart = (e: any) => {
+    dragging = { group, id };
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", id);
+    const r = t.getBoundingClientRect();
+    e.dataTransfer.setDragImage?.(t, e.clientX - r.left, e.clientY - r.top);
+    // the drag image is taken now; dim the original a frame later
+    setTimeout(() => (t.style.opacity = "0.4"), 0);
+    e.stopPropagation();
+  };
+  const onDragEnd = () => {
+    dragging = null;
+    t.style.opacity = "";
+  };
+  const onDragOver = (e: any) => {
+    if (!accepts()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "move";
+    mark(isAfter(e));
+  };
+  const onDragLeave = (e: any) => {
+    if (!t.contains(e.relatedTarget)) mark(null);
+  };
+  const onDrop = (e: any) => {
+    if (!accepts()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    mark(null);
+    onMove(dragging!.id, id, isAfter(e));
+    dragging = null;
+  };
+
+  h.draggable = true;
+  h.style.cursor = "grab";
+  h.addEventListener("dragstart", onDragStart);
+  h.addEventListener("dragend", onDragEnd);
+  t.addEventListener("dragover", onDragOver);
+  t.addEventListener("dragleave", onDragLeave);
+  t.addEventListener("drop", onDrop);
+  return () => {
+    h.draggable = false;
+    h.removeEventListener("dragstart", onDragStart);
+    h.removeEventListener("dragend", onDragEnd);
+    t.removeEventListener("dragover", onDragOver);
+    t.removeEventListener("dragleave", onDragLeave);
+    t.removeEventListener("drop", onDrop);
+    mark(null);
+  };
+}
+
+/** Moves `fromId` next to `toId` in `ids`. */
+export function moveId(ids: readonly string[], fromId: string, toId: string, after: boolean): string[] {
+  const rest = ids.filter((x) => x !== fromId);
+  const at = rest.indexOf(toId);
+  if (at < 0) return [...ids];
+  rest.splice(after ? at + 1 : at, 0, fromId);
+  return rest;
+}
+
+/**
+ * Whether a popover node opened from one of `anchors` (DOM nodes behind header icons): it starts just
+ * below an anchor that is on screen and overlaps it sideways. Off the web every popover counts.
+ */
+export function isAnchored(popover: unknown, anchors: readonly unknown[]): boolean {
+  if (!isWeb) return true;
+  const p = popover as any;
+  if (!p?.getBoundingClientRect) return true;
+  const r = p.getBoundingClientRect();
+  return anchors.some((a: any) => {
+    if (!isOnScreen(a)) return false;
+    const b = a.getBoundingClientRect();
+    // near the button, above or below it, and overlapping it sideways
+    const near = r.bottom >= b.top - 120 && r.top <= b.bottom + 120;
+    return near && r.left <= b.right + 60 && r.right >= b.left - 60;
+  });
+}

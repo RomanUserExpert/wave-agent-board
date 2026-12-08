@@ -6,6 +6,9 @@ import { seenRpc } from "../shared/board";
 import { cardState, stateColor, useBoard, useRefreshBoard } from "./data";
 import { isOnScreen } from "./web";
 
+/** The header icons now mounted: a popover checks it opened from one that is on screen. */
+export const headerIcons = new Set<{ current: unknown }>();
+
 /** Whether the view behind `ref` is on screen now, checked every second (always true off the web). */
 function useOnScreen(ref: { current: unknown }) {
   const [visible, setVisible] = useState(false);
@@ -30,6 +33,10 @@ export function WorkspaceHeaderIcon({ workspaceId, size, color, theme }: PluginB
   const seen = useRpc(seenRpc);
   const ref = useRef<View>(null);
   const onScreen = useOnScreen(ref);
+  useEffect(() => {
+    headerIcons.add(ref);
+    return () => void headerIcons.delete(ref);
+  }, []);
   // every value of the focused tab's params: a terminal tab names its terminal there
   const focusedParams = useWorkspaceLayout(workspaceId, (state) => {
     const tab = state.tabs.find((t) => t.id === state.focusedTabId);

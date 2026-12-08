@@ -1,7 +1,7 @@
 import { usePaseo, useRpc, useTerminals, type PluginScreenProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { copyText, Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Image, Platform, Pressable, Text, View, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
 import {
@@ -10,14 +10,16 @@ import {
   copyRefRpc,
   endRpc,
   launchersRpc,
+  orderRpc,
   seenRpc,
   sendRpc,
   startRpc,
+  type BoardOrder,
   type BoardSession,
 } from "../shared/board";
 import { StatusDot } from "./dot";
-import { attachImageInput, canAttachImages, pickImages } from "./web";
-import { cardState, STATE_LABEL, STATE_ORDER, stateColor, useBoard, useRefreshBoard } from "./data";
+import { attachImageInput, attachReorder, canAttachImages, canReorder, moveId, pickImages } from "./web";
+import { BOARD_KEY, cardState, STATE_LABEL, STATE_ORDER, stateColor, useBoard, useRefreshBoard } from "./data";
 
 // ---------- small pieces ----------
 type HoverState = { pressed: boolean; hovered: boolean };
@@ -63,11 +65,18 @@ function Button({
   theme: PluginTheme;
   label: string;
   onPress(): void;
-  tone?: "default" | "primary" | "danger";
+  /** primary: filled (an agent's Message); outline: accent border, no fill (a plain terminal's Start) */
+  tone?: "default" | "primary" | "outline" | "danger";
   disabled?: boolean;
 }) {
   const fg =
-    tone === "primary" ? theme.colors.accentForeground : tone === "danger" ? theme.colors.statusDanger : theme.colors.foreground;
+    tone === "primary"
+      ? theme.colors.accentForeground
+      : tone === "outline"
+        ? theme.colors.accent
+        : tone === "danger"
+          ? theme.colors.statusDanger
+          : theme.colors.foreground;
   return (
     <Hover
       accessibilityRole="button"
@@ -81,9 +90,17 @@ function Button({
           paddingVertical: 5,
           borderRadius: 6,
           borderWidth: 1,
-          borderColor: tone === "primary" ? theme.colors.accent : theme.colors.border,
+          borderColor: tone === "primary" || tone === "outline" ? theme.colors.accent : theme.colors.border,
           backgroundColor:
-            tone === "primary" ? theme.colors.accent : pressed ? theme.colors.border : active ? theme.colors.surface2 : theme.colors.surface1,
+            tone === "primary"
+              ? theme.colors.accent
+              : pressed
+                ? theme.colors.border
+                : active
+                  ? theme.colors.surface2
+                  : tone === "outline"
+                    ? "transparent"
+                    : theme.colors.surface1,
           opacity: disabled ? 0.5 : tone === "primary" && active ? (pressed ? 0.75 : 0.88) : 1,
         };
       }}
@@ -165,7 +182,48 @@ function Exchange({ theme, label, text, lines, extra }: {
   );
 }
 
-function Card({ theme, s, title, onFocus }: { theme: PluginTheme; s: BoardSession; title: string; onFocus(s: BoardSession): void }) {
+type Reorder = { group: string; onMove(fromId: string, toId: string, after: boolean): void };
+
+/** Refs for a draggable item: `target` is what moves and takes drops, `handle` is what you grab. */
+function useReorder(reorder: Reorder | undefined, id: string, color: string) {
+  const target = useRef<View>(null);
+  const handle = useRef<View>(null);
+  const onMove = useRef(reorder?.onMove);
+  onMove.current = reorder?.onMove;
+  const group = reorder?.group;
+  useEffect(() => {
+    if (!group || !canReorder) return;
+    return attachReorder(handle.current, target.current, group, id, color, (from, to, after) =>
+      onMove.current?.(from, to, after),
+    );
+  }, [group, id, color]);
+  return { target, handle };
+}
+
+/** The grab handle of a draggable item (desktop only). */
+function Grip({ theme, handle }: { theme: PluginTheme; handle: { current: View | null } }) {
+  if (!canReorder) return null;
+  return (
+    <View ref={handle} accessibilityLabel="Drag to reorder" style={{ marginLeft: -4, marginRight: -4 }}>
+      <Icon name="GripVertical" size={14} color={theme.colors.foregroundMuted} />
+    </View>
+  );
+}
+
+function Card({
+  theme,
+  s,
+  title,
+  onFocus,
+  reorder,
+}: {
+  theme: PluginTheme;
+  s: BoardSession;
+  title: string;
+  onFocus(s: BoardSession): void;
+  reorder?: Reorder;
+}) {
+  const drag = useReorder(reorder, s.terminalId, theme.colors.accent);
   const send = useRpc(sendRpc);
   const copyRef = useRpc(copyRefRpc);
   const end = useRpc(endRpc);
@@ -227,6 +285,7 @@ function Card({ theme, s, title, onFocus }: { theme: PluginTheme; s: BoardSessio
   const now = busy ? s.spinner || s.activity : "";
 
   return (
+    <View ref={drag.target} style={{ borderRadius: 10 }}>
     <Hover
       accessible={false}
       focusable={false}
@@ -275,6 +334,7 @@ function Card({ theme, s, title, onFocus }: { theme: PluginTheme; s: BoardSessio
       >
         {({ hovered }) => (
           <>
+          <Grip theme={theme} handle={drag.handle} />
           {!s.agent ? (
             <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, fontFamily: "monospace", fontWeight: "700" }}>
               {">_"}
@@ -406,7 +466,7 @@ function Card({ theme, s, title, onFocus }: { theme: PluginTheme; s: BoardSessio
               <Button
                 key={id}
                 theme={theme}
-                tone={i === 0 ? "primary" : "default"}
+                tone={i === 0 ? "outline" : "default"}
                 label={`Start ${l.label}`}
                 onPress={() => setPicker(picker === id ? null : id)}
               />
@@ -564,10 +624,46 @@ function Card({ theme, s, title, onFocus }: { theme: PluginTheme; s: BoardSessio
         </View>
       ) : null}
     </Hover>
+    </View>
   );
 }
 
 // ---------- the page ----------
+/** One project's block on the page; its title carries the handle for dragging the whole block. */
+function Section({
+  theme,
+  id,
+  name,
+  reorder,
+  children,
+}: {
+  theme: PluginTheme;
+  id: string;
+  name: string;
+  reorder: Reorder;
+  children: ReactNode;
+}) {
+  const drag = useReorder(reorder, id, theme.colors.accent);
+  return (
+    <View ref={drag.target} style={{ marginBottom: 18, maxWidth: 900 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
+        <Grip theme={theme} handle={drag.handle} />
+        <Text
+          style={{
+            color: theme.colors.foregroundMuted,
+            fontSize: 11,
+            fontWeight: "600",
+            textTransform: "uppercase",
+          }}
+        >
+          {name}
+        </Text>
+      </View>
+      {children}
+    </View>
+  );
+}
+
 export function BoardScreen({ theme, layout }: PluginScreenProps) {
   const board = useBoard();
   const refs = useTerminals();
@@ -576,7 +672,14 @@ export function BoardScreen({ theme, layout }: PluginScreenProps) {
   const clear = useRpc(clearRpc);
   const setConfig = useRpc(configRpc);
   const refresh = useRefreshBoard();
-  const [showShells, setShowShells] = useState(true);
+  // remembered on the server, so the page opens the way you left it
+  const [showShellsLocal, setShowShellsLocal] = useState<boolean | null>(null);
+  const showShells = showShellsLocal ?? board.data?.config.showShells ?? true;
+  const toggleShells = () => {
+    const next = !showShells;
+    setShowShellsLocal(next);
+    void setConfig({ showShells: next }).then(refresh);
+  };
   const [note, setNote] = useState("");
 
   const focus = (s: BoardSession) => {
@@ -585,17 +688,67 @@ export function BoardScreen({ theme, layout }: PluginScreenProps) {
     void seen({ terminalId: s.terminalId }).then(refresh);
   };
 
-  const groups = useMemo(() => {
+  // The order you dragged things into; whatever was never placed follows, terminals by state
+  const order = board.data?.config.order;
+  const all = useMemo(() => {
     const rank = (s: BoardSession) => STATE_ORDER.indexOf(cardState(s));
-    return (board.data?.workspaces ?? [])
-      .map((w) => ({
-        ...w,
-        // "Linkedin - 1", "Linkedin - 2": numbered in the workspace's own terminal order, so numbers stay put
-        titles: Object.fromEntries(w.sessions.map((s, i) => [s.terminalId, `${w.name} - ${i + 1}`])),
-        sessions: w.sessions.filter((s) => showShells || s.agent).sort((a, b) => rank(a) - rank(b)),
-      }))
-      .filter((w) => w.sessions.length);
-  }, [board.data, showShells]);
+    const LAST = 1e9;
+    const at = (list: readonly string[] | undefined, key: string) => {
+      const i = list ? list.indexOf(key) : -1;
+      return i < 0 ? LAST : i;
+    };
+    return [...(board.data?.workspaces ?? [])]
+      .sort((a, b) => at(order?.workspaces, a.id) - at(order?.workspaces, b.id))
+      .map((w) => {
+        // a terminal's key is its name, which outlives restarts ("name#2" for a second of a name)
+        const seenNames = new Map<string, number>();
+        const keys: Record<string, string> = {};
+        for (const t of w.sessions) {
+          const n = (seenNames.get(t.name) || 0) + 1;
+          seenNames.set(t.name, n);
+          keys[t.terminalId] = n > 1 ? `${t.name}#${n}` : t.name;
+        }
+        const placed = order?.terminals[w.id];
+        return {
+          ...w,
+          keys,
+          // "Linkedin - 1", "Linkedin - 2": numbered in the workspace's own terminal order, so numbers stay put
+          titles: Object.fromEntries(w.sessions.map((t, i) => [t.terminalId, `${w.name} - ${i + 1}`])),
+          sessions: [...w.sessions].sort(
+            (a, b) => at(placed, keys[a.terminalId]) - at(placed, keys[b.terminalId]) || rank(a) - rank(b),
+          ),
+        };
+      });
+  }, [board.data, order]);
+  const groups = all
+    .map((w) => ({ ...w, sessions: w.sessions.filter((t) => showShells || t.agent) }))
+    .filter((w) => w.sessions.length);
+
+  const saveOrder = useRpc(orderRpc);
+  const queryClient = useQueryClient();
+  const setOrder = (input: { workspaces?: string[]; workspaceId?: string; terminals?: string[] }) => {
+    // show it at once, then save
+    queryClient.setQueryData(BOARD_KEY, (data: typeof board.data) => {
+      if (!data) return data;
+      const prev: BoardOrder = { workspaces: [], terminals: {}, ...data.config.order };
+      const next: BoardOrder = {
+        workspaces: input.workspaces ?? prev.workspaces,
+        terminals:
+          input.workspaceId && input.terminals ? { ...prev.terminals, [input.workspaceId]: input.terminals } : prev.terminals,
+      };
+      return { ...data, config: { ...data.config, order: next } };
+    });
+    void saveOrder(input).then(refresh);
+  };
+  const moveWorkspace = (from: string, to: string, after: boolean) =>
+    setOrder({ workspaces: moveId(all.map((w) => w.id), from, to, after) });
+  const moveTerminal = (workspaceId: string) => (from: string, to: string, after: boolean) => {
+    const w = all.find((x) => x.id === workspaceId);
+    if (!w) return;
+    const ids = moveId(w.sessions.map((t) => t.terminalId), from, to, after);
+    setOrder({ workspaceId, terminals: ids.map((id) => w.keys[id]) });
+  };
+  const workspaceReorder = { group: "workspaces", onMove: moveWorkspace };
 
   const config = board.data?.config;
   const agents = (board.data?.workspaces ?? []).flatMap((w) => w.sessions).filter((s) => s.agent);
@@ -622,7 +775,7 @@ export function BoardScreen({ theme, layout }: PluginScreenProps) {
         <Button
           theme={theme}
           label={showShells ? "Hide plain terminals" : "Show plain terminals"}
-          onPress={() => setShowShells((v) => !v)}
+          onPress={toggleShells}
         />
         {config ? (
           <>
@@ -675,22 +828,18 @@ export function BoardScreen({ theme, layout }: PluginScreenProps) {
           </Text>
         ) : (
           groups.map((w) => (
-            <View key={w.id} style={{ marginBottom: 18, maxWidth: 900 }}>
-              <Text
-                style={{
-                  color: theme.colors.foregroundMuted,
-                  fontSize: 11,
-                  fontWeight: "600",
-                  textTransform: "uppercase",
-                  marginBottom: 8,
-                }}
-              >
-                {w.name}
-              </Text>
+            <Section key={w.id} theme={theme} id={w.id} name={w.name} reorder={workspaceReorder}>
               {w.sessions
                 .filter((s) => s.agent)
                 .map((s) => (
-                  <Card key={s.terminalId} theme={theme} s={s} title={w.titles[s.terminalId]} onFocus={focus} />
+                  <Card
+                    key={s.terminalId}
+                    theme={theme}
+                    s={s}
+                    title={w.titles[s.terminalId]}
+                    onFocus={focus}
+                    reorder={{ group: `terminals:${w.id}`, onMove: moveTerminal(w.id) }}
+                  />
                 ))}
               {w.sessions.some((s) => !s.agent) ? (
                 <Text
@@ -707,9 +856,16 @@ export function BoardScreen({ theme, layout }: PluginScreenProps) {
               {w.sessions
                 .filter((s) => !s.agent)
                 .map((s) => (
-                  <Card key={s.terminalId} theme={theme} s={s} title={w.titles[s.terminalId]} onFocus={focus} />
+                  <Card
+                    key={s.terminalId}
+                    theme={theme}
+                    s={s}
+                    title={w.titles[s.terminalId]}
+                    onFocus={focus}
+                    reorder={{ group: `terminals:${w.id}`, onMove: moveTerminal(w.id) }}
+                  />
                 ))}
-            </View>
+            </Section>
           ))
         )}
       </ScrollView>

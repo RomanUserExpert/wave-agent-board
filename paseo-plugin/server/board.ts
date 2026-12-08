@@ -525,8 +525,8 @@ async function build(): Promise<Snapshot> {
     }),
   );
   rememberTerminals(groups.flatMap((g) => g.keep));
-  const { sound, volume } = getConfig();
-  return { workspaces: groups.filter((g) => g.sessions.length).map(({ keep: _k, ...g }) => g), config: { sound, volume }, generatedAt: Date.now() };
+  const { sound, volume, order, showShells } = getConfig();
+  return { workspaces: groups.filter((g) => g.sessions.length).map(({ keep: _k, ...g }) => g), config: { sound, volume, order, showShells }, generatedAt: Date.now() };
 }
 
 export async function snapshot(): Promise<Snapshot> {
@@ -712,14 +712,16 @@ export async function startAgent(terminalId: string, provider: string, modeId: s
 }
 
 // ---------- sound ----------
-export function setConfig(patch: { sound?: boolean; volume?: number }) {
+export function setConfig(patch: { sound?: boolean; volume?: number; showShells?: boolean }) {
   const config = getConfig();
+  if (typeof patch.showShells === "boolean") config.showShells = patch.showShells;
   if (typeof patch.sound === "boolean") config.sound = patch.sound;
   if (Number.isFinite(patch.volume)) config.volume = Math.round(Math.max(0, Math.min(100, patch.volume as number)));
   writeJson(CONFIG_FILE, config);
   cache = null;
-  if (config.sound) void playChime();
-  return { sound: config.sound, volume: config.volume };
+  // a sample of the chime, for a change to the sound
+  if (config.sound && (patch.sound !== undefined || patch.volume !== undefined)) void playChime();
+  return { sound: config.sound, volume: config.volume, showShells: config.showShells };
 }
 
 // The same chime as the Wave board's (src/sound.mjs): a soft two-note bell, generated per volume
@@ -829,4 +831,16 @@ export function onStatusChange(listener: () => void): () => void {
 export function chimeForClient() {
   const { sound } = getConfig();
   return { sound: !!sound, base64: sound ? fs.readFileSync(chimeFile()).toString("base64") : "" };
+}
+
+/** Keeps the order the page was dragged into. */
+export function setOrder(input: { workspaces?: string[]; workspaceId?: string; terminals?: string[] }) {
+  const config = getConfig();
+  const order = { workspaces: [] as string[], terminals: {} as Record<string, string[]>, ...(config.order || {}) };
+  if (input.workspaces) order.workspaces = input.workspaces;
+  if (input.workspaceId && input.terminals) order.terminals = { ...order.terminals, [input.workspaceId]: input.terminals };
+  config.order = order;
+  writeJson(CONFIG_FILE, config);
+  cache = null;
+  return { ok: true };
 }
