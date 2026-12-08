@@ -198,6 +198,8 @@ interface Screen {
   asking: boolean;
   recap: string;
   lastLine: string;
+  /** Claude Code's input line ("❯ …"): the last such line followed by the box's bottom border. */
+  inputLine: string;
 }
 
 function analyze(raw: readonly string[]): Screen {
@@ -216,7 +218,14 @@ function analyze(raw: readonly string[]): Screen {
     asking: /Do you want to (proceed|make this edit|create)|❯\s*1\.\s*Yes/i.test(tailText),
     recap: "",
     lastLine: (tail.filter((l) => l.trim()).pop() || "").trim().slice(0, 200),
+    inputLine: "",
   };
+  for (let k = tail.length - 2; k >= 0; k--) {
+    if (/^❯/.test(tail[k].trim()) && /^[─━]{10,}/.test(tail[k + 1].trim())) {
+      res.inputLine = tail[k].trim();
+      break;
+    }
+  }
   let i = -1;
   tail.forEach((l, k) => {
     if (/※\s*recap:/i.test(l)) i = k;
@@ -250,6 +259,7 @@ async function screen(terminalId: string): Promise<Screen | null> {
 // ---------- typing into a terminal ----------
 const ESC = "\x1b";
 const CTRL_C = "\x03";
+const CTRL_U = "\x15";
 const PASTE_START = "\x1b[200~";
 const PASTE_END = "\x1b[201~";
 
@@ -668,17 +678,28 @@ export async function clearTerminal(terminalId: string, interrupt: boolean): Pro
   const sb = await screen(terminalId);
   if (!sb) throw new Error("terminal not found");
   if (!sb.claudeUi) {
-    await typeLine(terminalId, "cls");
+    // a plain shell: clear its screen, but only at a prompt, never into a program that is running
+    const prompt = sb.lastLine;
+    if (/>\s*$/.test(prompt)) await typeLine(terminalId, "cls");
+    else if (/[$#%]\s*$/.test(prompt)) await typeLine(terminalId, "clear");
+    else return "skipped";
     return "cleared";
   }
   if (sb.busy || sb.asking) {
     if (!interrupt) return "skipped";
-    write(terminalId, ESC);
-    await sleep(600);
+    // Ctrl+C, not Esc: on Windows a lone Esc is held back by the console until the next key
+    write(terminalId, CTRL_C);
+    await sleep(800);
   }
-  write(terminalId, CTRL_C);
-  await sleep(200);
-  await typeLine(terminalId, "/clear");
+  // empty the input line (Ctrl+U; a second Ctrl+C here would quit Claude Code), then send /clear
+  // as a paste: typed, its autocomplete menu can swallow the Enter and leave "/clear" in the box
+  write(terminalId, CTRL_U);
+  await sleep(100);
+  await paste(terminalId, "/clear", true);
+  // still sitting in the input box? press Enter once more
+  await sleep(1200);
+  const after = await screen(terminalId);
+  if (after?.claudeUi && /^❯\s*\/clear\s*$/.test(after.inputLine)) write(terminalId, "\r");
   return "cleared";
 }
 

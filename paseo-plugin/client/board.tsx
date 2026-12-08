@@ -795,7 +795,8 @@ export function BoardScreen({ theme, layout }: PluginScreenProps) {
           label="Clear all"
           confirmLabel="Click again to clear all"
           onConfirm={() => {
-            const ids = agents.map((s) => s.terminalId);
+            // agents and plain terminals alike; busy agents and shells running a program are skipped
+            const ids = (board.data?.workspaces ?? []).flatMap((w) => w.sessions).map((s) => s.terminalId);
             if (!ids.length) {
               setNote("Nothing to clear");
               return;
