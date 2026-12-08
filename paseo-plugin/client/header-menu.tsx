@@ -1,13 +1,13 @@
 import { usePaseo, useRpc, useTerminals, type PluginButtonContentProps } from "@getpaseo/plugin/client";
 import { ScrollView } from "@getpaseo/plugin/client/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { Text, View } from "react-native";
 import { seenRpc, type BoardSession } from "../shared/board";
 import { Hover } from "./board";
 import { cardState, STATE_LABEL, STATE_ORDER, stateColor, useBoard, useRefreshBoard } from "./data";
 import { StatusDot } from "./dot";
 import { headerIcons } from "./presence";
-import { isAnchored } from "./web";
+import { isAnchored, setPopoverHidden } from "./web";
 
 /** One line on what a terminal is doing now. */
 function nowLine(s: BoardSession): string {
@@ -43,28 +43,26 @@ export function makeHeaderMenu(openBoard: () => void) {
     // The app keeps hidden copies of workspace screens, and their buttons open this too, drawn in a
     // corner. Only the copy under a button on screen shows anything.
     const root = useRef<View>(null);
-    const [mine, setMine] = useState<boolean | null>(null);
+    // hidden, frame and all, before the first paint, until it proves to be the one under the button
+    useLayoutEffect(() => setPopoverHidden(root.current, true), []);
     useEffect(() => {
       // the popover is placed after it mounts: look a few times before deciding it is a stray
       let tries = 0;
       const timer = setInterval(() => {
         tries++;
         if (isAnchored(root.current, [...headerIcons].map((r) => r.current))) {
-          setMine(true);
+          setPopoverHidden(root.current, false);
           clearInterval(timer);
         } else if (tries >= 8) {
-          setMine(false);
           clearInterval(timer);
         }
       }, 40);
       return () => clearInterval(timer);
     }, []);
-    if (mine === false) return <View ref={root} style={{ width: 0, height: 0 }} />;
-
     return (
       <View
         ref={root}
-        style={{ width: 340, maxHeight: 420, backgroundColor: theme.colors.surface0, padding: 8, gap: 8, opacity: mine ? 1 : 0 }}
+        style={{ width: 340, maxHeight: 420, backgroundColor: theme.colors.surface0, padding: 8, gap: 8 }}
       >
         <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 2 }}>
           {sessions.length === 0 ? (

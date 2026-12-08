@@ -180,3 +180,20 @@ export function isAnchored(popover: unknown, anchors: readonly unknown[]): boole
     return near && r.left <= b.right + 60 && r.right >= b.left - 60;
   });
 }
+
+/**
+ * Hides or shows the app's popover frame around `node` (its background and shadow too): the
+ * ancestors that hug the node. `visibility` keeps the layout, so the popover stays placed.
+ */
+export function setPopoverHidden(node: unknown, hidden: boolean) {
+  const n = node as any;
+  if (!isWeb || !n?.getBoundingClientRect) return;
+  const r = n.getBoundingClientRect();
+  let frame = n;
+  for (let el = n.parentElement, i = 0; el && i < 6; el = el.parentElement, i++) {
+    const b = el.getBoundingClientRect();
+    if (b.width - r.width > 60 || b.height - r.height > 60) break;
+    frame = el;
+  }
+  frame.style.visibility = hidden ? "hidden" : "";
+}
