@@ -55,7 +55,7 @@ export function Hover({
   );
 }
 
-function Button({
+export function Button({
   theme,
   label,
   onPress,
@@ -123,7 +123,7 @@ function Button({
 }
 
 /** A button that asks for a second click within 3 seconds. */
-function ConfirmButton({ theme, label, confirmLabel, onConfirm, tone }: {
+export function ConfirmButton({ theme, label, confirmLabel, onConfirm, tone }: {
   theme: PluginTheme;
   label: string;
   confirmLabel: string;
