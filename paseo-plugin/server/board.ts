@@ -407,14 +407,25 @@ type SavedTerminal = {
   sessionId?: string;
   /** Which split pane of the workspace held its tab, in reading order (0 or absent: the first). */
   pane?: number;
+  /** Its tab's title, as you named it; a restored terminal is opened under it. */
+  title?: string;
 };
+
+/** Each terminal's tab title, as the desktop app last reported it (or as restored). */
+const titleOf = new Map<string, string>();
 
 /** Each terminal's pane, as the desktop app last reported it (or as restored). */
 const paneOf = new Map<string, number>();
 
 /** The desktop app reports a workspace's panes: terminal ids per pane, in reading order. */
-export function setLayout(panes: string[][]) {
+export function setLayout(panes: string[][], titles: Record<string, string> = {}) {
   panes.forEach((ids, i) => ids.forEach((id) => paneOf.set(id, i)));
+  let changed = false;
+  for (const [id, title] of Object.entries(titles)) {
+    const t = title.trim();
+    if (t && titleOf.get(id) !== t) (titleOf.set(id, t), (changed = true));
+  }
+  if (changed) cache = null;
 }
 
 export type RestoredLayout = { workspaceId: string; panes: string[][] };
@@ -478,15 +489,17 @@ export async function restoreTerminals(): Promise<{ opened: number; layouts: Res
       for (const t of saved.filter((x) => x.workspaceId === ws.id)) {
         let id = open.get(t.name)?.shift();
         if (!id) {
+          const name = t.title || t.name;
           const created = await p.terminals.create({
             workspaceId: ws.id,
-            name: t.name,
+            name,
             cwd: t.cwd || undefined,
-            ...namedShell(t.name, claudeCommand(t)),
+            ...namedShell(name, claudeCommand(t)),
           });
           id = created.id;
           opened++;
         }
+        if (t.title) titleOf.set(id, t.title);
         const pane = t.pane || 0;
         paneOf.set(id, pane);
         (panes[pane] ||= []).push(id);
@@ -510,7 +523,7 @@ async function build(): Promise<Snapshot> {
     workspaces.map(async (ws) => {
       const { entries } = await p.terminals.list({ workspaceId: ws.id });
       const sessions = await Promise.all(
-        entries.map(async (t) => fill(t.id, ws.id, t.name, t.cwd, await screen(t.id))),
+        entries.map(async (t) => fill(t.id, ws.id, titleOf.get(t.id) || t.name, t.cwd, await screen(t.id))),
       );
       const keep = sessions.map((sess, i) => ({
         workspaceId: ws.id,
@@ -520,6 +533,7 @@ async function build(): Promise<Snapshot> {
         claude: sess.agent || undefined,
         sessionId: sess.agent && hasTranscript(entries[i].id) ? sess.sessionId : undefined,
         pane: paneOf.get(entries[i].id) || undefined,
+        title: titleOf.get(entries[i].id),
       }));
       return { id: ws.id, name: ws.projectCustomName || ws.projectDisplayName, sessions, keep };
     }),

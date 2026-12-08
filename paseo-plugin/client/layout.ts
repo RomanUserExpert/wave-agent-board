@@ -16,6 +16,17 @@ function terminalPanes(state: PluginWorkspaceLayoutState): string[][] {
     .filter((ids) => ids.length > 0);
 }
 
+/** Each terminal tab's title, by terminal id: the name the page shows and a restart keeps. */
+function terminalTitles(state: PluginWorkspaceLayoutState): Record<string, string> {
+  const titles: Record<string, string> = {};
+  for (const t of state.tabs) {
+    if (t.panelId === TERMINAL_PANEL && typeof t.params.terminalId === "string" && t.title.trim()) {
+      titles[t.params.terminalId] = t.title.trim();
+    }
+  }
+  return titles;
+}
+
 /**
  * Puts the restored terminals back into their panes: the first pane's terminals stay where the app
  * opened them, each next pane is split off to the right of the one before. Returns false while some
@@ -66,11 +77,13 @@ export function trackLayouts(client: PluginClientContext) {
         if (!arrange(layout, want)) return;
         pending.delete(workspaceId);
       }
-      const panes = terminalPanes(layout.get());
-      const json = JSON.stringify(panes);
+      const state = layout.get();
+      const panes = terminalPanes(state);
+      const titles = terminalTitles(state);
+      const json = JSON.stringify([panes, titles]);
       if (sent.get(workspaceId) === json) return;
       sent.set(workspaceId, json);
-      void client.rpc(layoutRpc, { workspaceId, panes }).catch(() => sent.delete(workspaceId));
+      void client.rpc(layoutRpc, { workspaceId, panes, titles }).catch(() => sent.delete(workspaceId));
     } catch {
       // the app doesn't know this workspace yet
     }

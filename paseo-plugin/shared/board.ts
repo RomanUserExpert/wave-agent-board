@@ -131,7 +131,12 @@ export const restoreRpc = defineRpc({
 /** The desktop app reports how a workspace's terminals are split across panes, so a restart keeps it. */
 export const layoutRpc = defineRpc({
   name: "board.layout",
-  input: z.object({ workspaceId: z.string(), panes: z.array(z.array(z.string())) }),
+  input: z.object({
+    workspaceId: z.string(),
+    panes: z.array(z.array(z.string())),
+    /** Each terminal tab's title as the app shows it (the name you gave the tab). */
+    titles: z.record(z.string(), z.string()).optional(),
+  }),
   output: ok,
 });
 

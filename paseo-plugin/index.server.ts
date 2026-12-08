@@ -99,8 +99,8 @@ export default function contribute(server: PluginServerContext) {
   });
   server.handle(orderRpc, async (input) => setOrder(input));
   server.handle(chimeRpc, async () => chimeForClient());
-  server.handle(layoutRpc, async ({ panes }) => {
-    setLayout(panes);
+  server.handle(layoutRpc, async ({ panes, titles }) => {
+    setLayout(panes, titles);
     return { ok: true };
   });
 

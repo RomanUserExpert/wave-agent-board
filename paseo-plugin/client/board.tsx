@@ -354,13 +354,8 @@ function Card({
             }}
             numberOfLines={1}
           >
-            {title}
+            {s.name || title}
           </Text>
-          {s.name && s.name !== title ? (
-            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, flexShrink: 2 }} numberOfLines={1}>
-              {s.name}
-            </Text>
-          ) : null}
           {s.agent ? (
             <>
               <View
