@@ -676,6 +676,12 @@ export function BoardScreen({ theme, layout }: PluginScreenProps) {
     void setConfig({ showShells: next }).then(refresh);
   };
   const [note, setNote] = useState("");
+  const [reloading, setReloading] = useState(false);
+  const reload = () => {
+    if (reloading) return;
+    setReloading(true);
+    void board.refetch().finally(() => setReloading(false));
+  };
 
   const focus = (s: BoardSession) => {
     const ref = refs.find((r) => r.id === s.terminalId);
@@ -767,6 +773,7 @@ export function BoardScreen({ theme, layout }: PluginScreenProps) {
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{agents.length} {agents.length === 1 ? "agent" : "agents"}</Text>
         <View style={{ flex: 1 }} />
         {note ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{note}</Text> : null}
+        <Button theme={theme} label={reloading ? "↻ Refreshing…" : "↻ Refresh"} onPress={reload} disabled={reloading} />
         <Button
           theme={theme}
           label={showShells ? "Hide plain terminals" : "Show plain terminals"}
