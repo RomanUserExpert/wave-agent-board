@@ -180,6 +180,8 @@ function lastExchange(transcriptPath?: string): Exchange {
 
 // ---------- the screen ----------
 const CLAUDE_UI = /bypass permissions|\? for shortcuts|esc to interrupt|shift\+tab to cycle|accept edits on|plan mode on|auto mode on/i;
+// A shell prompt on the last line: Claude Code has exited, its footer is just left above it
+const SHELL_PROMPT = /^(PS [^>]*>|[A-Za-z]:\\[^>]*>|\S+@\S+[^$#]*[$#])\s*$/;
 
 // Below its footer Claude Code lists background agents ("● main", "◯ general-purpose …")
 function stripAgentPanel(lines: string[]) {
@@ -211,7 +213,8 @@ function analyze(raw: readonly string[]): Screen {
     .reverse()
     .find((l) => /^\s*[·✢✳✶✻✽*]\s+(\S[^\n]*…\s*\(|Waiting for \d+ background)/.test(l));
   const res: Screen = {
-    claudeUi: CLAUDE_UI.test(tail.slice(-8).join("\n")),
+    claudeUi:
+      CLAUDE_UI.test(tail.slice(-8).join("\n")) && !SHELL_PROMPT.test((tail.filter((l) => l.trim()).pop() || "").trim()),
     busy: !!spinner || bgAgents > 0 || /esc to interrupt/i.test(tailText),
     bgAgents,
     spinner: spinner ? spinner.trim().replace(/^[·✢✳✶✻✽*]\s+/, "") : "",
