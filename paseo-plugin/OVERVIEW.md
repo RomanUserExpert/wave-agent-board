@@ -19,6 +19,8 @@ Terminals that outlive the app also keep their split panes: on desktop the plugi
 - Detects Claude Code only; Codex or Cursor running in a terminal shows as a plain terminal.
 - Images can't be pasted into the message box yet.
 
+The page header's Refresh button re-reads every terminal at once instead of waiting for the 2-second poll. A terminal back at its shell prompt after `/exit` counts as a plain terminal, even with Claude Code's footer still on screen above it.
+
 On desktop, drag a card by its grip to reorder it within its project, or a project by the grip beside its name; the order is kept across restarts. Show/Hide plain terminals is remembered too.
 
 Cards are titled with the terminal tab's name (Rename terminal in the tab's menu); a restored terminal reopens under that name.
